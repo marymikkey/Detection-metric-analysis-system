@@ -250,6 +250,7 @@ def load_model_cfg(key:str, entry:dict):
 
 
 
+BACKEND_DIR = Path(__file__).resolve().parent
 DEFAULT_RUN_CONFIG = os.environ.get("RUN_CONFIG", "run_all_current")
 
 
@@ -308,9 +309,10 @@ def main():
 
     if args.out is None:
         args.out = cfg.get("output_md") or "results.md"
+    args.out = str(BACKEND_DIR / args.out)
 
 
-    base_out=Path("coco_test_metrics")
+    base_out=BACKEND_DIR/"coco_test_metrics"
 
     coco_cache,pred_cache=base_out/"coco_datasets",base_out/"predictions"
     stats_dir=base_out/"statistics"

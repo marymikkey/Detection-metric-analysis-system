@@ -7,13 +7,14 @@ import { dirname } from 'path';
 import { spawnSync } from 'child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '../..');
-const BACKEND = resolve(ROOT, 'backend_api.py');
+const ROOT = resolve(__dirname, '../backend');
+const BACKEND = resolve(ROOT, 'api.py');
+const PYTHON = process.env.PYTHON || 'python';
 const IMG_EXT = /\.(jpg|jpeg|png|webp|gif|bmp)$/i;
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp' };
 
 function runPy(args) {
-  const r = spawnSync('python', [BACKEND, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024 * 80 });
+  const r = spawnSync(PYTHON, [BACKEND, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024 * 80 });
   if (r.status !== 0) throw new Error((r.stderr || r.stdout || `python exited ${r.status}`).slice(-4000));
   return r.stdout;
 }

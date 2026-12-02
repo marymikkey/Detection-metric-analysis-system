@@ -13,6 +13,7 @@ from PIL import Image
 from db_interface import connect, _fetch_dicts, load_run_config
 
 ROOT = Path(__file__).resolve().parent
+RUN_CONFIG = os.environ.get("RUN_CONFIG", "run_all_current")
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 def dump(data):
@@ -42,7 +43,7 @@ def label_dir_for_image_dir(img_dir):
     return s.replace("images", "labels") if "images" in s else str(Path(s).parent / "labels")
 
 def cmd_setup(_args):
-    cfg = load_run_config("run_all_current")
+    cfg = load_run_config(RUN_CONFIG)
     ds_out = []
     for name, d in cfg["datasets"].items():
         if not Path(d["path"]).exists():
@@ -234,7 +235,8 @@ def parse_results_md(path):
     return rows
 
 def cmd_results(_args):
-    rows = parse_results_md(ROOT / "anti_uav_results.md")
+    cfg = load_run_config(RUN_CONFIG)
+    rows = parse_results_md(ROOT / (cfg.get("output_md") or "results.md"))
     dump({"rows": rows})
 
 def iou(a, b):
@@ -248,7 +250,7 @@ def iou(a, b):
 
 def cmd_detection_errors(_args):
     items = []
-    cfg = load_run_config("run_all_current")
+    cfg = load_run_config(RUN_CONFIG)
     conf_threshold = 0.4
     iou_threshold = 0.5
     for dataset_name in cfg["datasets"]:

@@ -1,6 +1,6 @@
 # tests/ — модульные тесты расчёта метрик
 
-Юнит‑тесты для функций из `eval_all_coco.py` и `db_interface.py`. Не требуют
+Юнит‑тесты для функций из `backend/eval_all_coco.py` и `backend/db_interface.py`. Не требуют
 поднятого Postgres, не требуют YOLO/весов и не лезут в реальные датасеты —
 тяжёлые зависимости (`pycocotools.COCO`, `pycocotools.COCOeval`,
 `pg8000.dbapi.connect`, динамически загружаемый `predict()`) подменяются
