@@ -10,6 +10,14 @@ import numpy as np
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
+from db_interface import (
+    load_run_config,
+    create_experiment,
+    save_metrics,
+    finish_experiment,
+    DEFAULT_DB_URL,
+)
+
 def fmt(x): return "-" if x is None or x < 0 else f"{x:.4f}"
 
 def render_table(headers: List[str], rows: List[List[str]]) -> str:
@@ -242,15 +250,49 @@ def load_model_cfg(key:str, entry:dict):
 
 
 
-def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument("-c","--config",required=True)
-    ap.add_argument("-o","--out",default="results.md")
-    ap.add_argument("--single-class",action="store_true")
-    args=ap.parse_args()
+DEFAULT_RUN_CONFIG = os.environ.get("RUN_CONFIG", "run_all_current")
 
-    cfg=yaml.safe_load(Path(args.config).read_text())
-    datasets=[load_dataset_cfg(k,v,args.single_class) for k,v in cfg["datasets"].items()]
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=(
+            "Evaluate models x datasets. By default pulls configuration from PostgreSQL "
+            "(run_config). Use -c/--config <yaml> to fall back to legacy YAML master config."
+        )
+    )
+    ap.add_argument("-c", "--config", default=None,
+                    help="Legacy mode: path to master_config.yaml. If provided, DB is NOT used.")
+    ap.add_argument("-r", "--run-config", default=DEFAULT_RUN_CONFIG,
+                    help=f"DB mode: run_config name in DB (default: {DEFAULT_RUN_CONFIG}, "
+                         f"also settable via $RUN_CONFIG)")
+    ap.add_argument("--db-url", default=DEFAULT_DB_URL,
+                    help="PostgreSQL DSN (default: $DATABASE_URL or "
+                         "postgresql://postgres:postgres@localhost:5432/pr_bd)")
+    ap.add_argument("-o", "--out", default=None,
+                    help="Override output markdown path (defaults to run_config.output_md or results.md)")
+    ap.add_argument("--single-class", action="store_true",
+                    help="Force single-class mode")
+    ap.add_argument("--no-persist", action="store_true",
+                    help="DB mode only: do not write experiment / metric rows back to DB")
+    args = ap.parse_args()
+
+    use_db = args.config is None
+
+    if use_db:
+        cfg = load_run_config(args.run_config, db_url=args.db_url)
+        print(f"[INFO] Loaded run_config '{cfg['name']}' from DB "
+              f"({len(cfg['datasets'])} datasets, {len(cfg['models'])} models)")
+    else:
+        cfg = yaml.safe_load(Path(args.config).read_text())
+        cfg.setdefault("name", Path(args.config).stem)
+        cfg.setdefault("single_class", False)
+        cfg.setdefault("output_md", None)
+        print(f"[INFO] Loaded legacy YAML config from {args.config} "
+              f"({len(cfg.get('datasets', {}))} datasets, {len(cfg.get('models', {}))} models)")
+
+    single_class = bool(args.single_class or cfg.get("single_class", False))
+
+    datasets = [load_dataset_cfg(k, v, single_class) for k, v in cfg["datasets"].items()]
 
     models = []
     for model_key, model_entry in cfg["models"].items():
@@ -259,12 +301,16 @@ def main():
 
     for m in models:
         if not m["script_path"]:
-            raise RuntimeError(f"Model {m['config_name']} missing script_path in config. Config: {m}")
+            src = "DB" if use_db else "YAML config"
+            raise RuntimeError(f"Model {m['config_name']} missing script_path in {src}. Config: {m}")
 
-    params=cfg.get("eval_params",{})
+    params = cfg.get("eval_params", {}) or {}
+
+    if args.out is None:
+        args.out = cfg.get("output_md") or "results.md"
 
 
-    base_out=Path("/home/src/eval/coco_test_metrics")
+    base_out=Path("coco_test_metrics")
 
     coco_cache,pred_cache=base_out/"coco_datasets",base_out/"predictions"
     stats_dir=base_out/"statistics"
@@ -288,9 +334,43 @@ def main():
         avg_area = None
         for m in models:
             print(f"Processing dataset: {ds['short']}, model: {m['config_name']}")
-            metrics=eval_model_on_dataset_coco(m["weights"], ds, params, coco_cache, pred_cache, m["script_path"], m["config_name"])
+
+            experiment_id = None
+            persist_to_db = use_db and not args.no_persist
+            if persist_to_db:
+                try:
+                    experiment_id = create_experiment(
+                        run_config_name=cfg["name"],
+                        dataset_name=ds["short"],
+                        model_name=m["config_name"],
+                        eval_params=params,
+                        status="running",
+                        db_url=args.db_url,
+                    )
+                except Exception as e:
+                    print(f"[warn] cannot create experiment row in DB: {e}")
+
+            try:
+                metrics = eval_model_on_dataset_coco(
+                    m["weights"], ds, params, coco_cache, pred_cache, m["script_path"], m["config_name"]
+                )
+            except Exception as e:
+                if experiment_id is not None:
+                    try:
+                        finish_experiment(experiment_id, status="failed", db_url=args.db_url)
+                    except Exception:
+                        pass
+                raise
+
             row = [m["config_name"]] + [fmt(metrics[h]) for h in ["mAP@0.5","mAP@0.5:0.95","AP_small","AP_medium","AP_large","Precision","Recall","F1"]]
             rows.append(row)
+
+            if experiment_id is not None:
+                try:
+                    save_metrics(experiment_id, metrics, db_url=args.db_url)
+                    finish_experiment(experiment_id, status="done", db_url=args.db_url)
+                except Exception as e:
+                    print(f"[warn] cannot persist metrics to DB: {e}")
 
             counts = metrics["counts"]
             ranges = metrics["ranges"]

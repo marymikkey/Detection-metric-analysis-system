@@ -8,7 +8,7 @@
 
 ## Как запустить
 
-Из корня `Detection-metric-analysis-system/`:
+Из корня репозитория:
 
 ```bash
 pip install -r requirements.txt pytest pytest-cov

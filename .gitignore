@@ -11,3 +11,7 @@ __pycache__/
 coco_test_metrics/predictions/
 errors0.json
 frontend_errors.json
+
+# local outputs
+results.md
+.DS_Store
