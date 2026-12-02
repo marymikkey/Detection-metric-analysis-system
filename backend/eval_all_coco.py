@@ -103,7 +103,7 @@ def yolo_to_coco(yolo_labels_dirs: Union[str, List[str]], images_dirs: Union[str
                     continue
                 cls_str, x_str, y_str, bw_str, bh_str = parts[:5]
                 try:
-                    cls_i = int(float(cls_str))
+                    cls_i = 0 if len(classes) == 1 else int(float(cls_str))
                     x = float(x_str)
                     y = float(y_str)
                     bw = float(bw_str)
@@ -119,7 +119,35 @@ def yolo_to_coco(yolo_labels_dirs: Union[str, List[str]], images_dirs: Union[str
                                     "bbox": [x_min, y_min, box_w, box_h], "area": box_w * box_h, "iscrowd": 0})
                 ann_id += 1
 
-    coco_dict = {"info": {"description": "COCO", "version": "1.0", "year": 2025,
+    # images without a label file are negatives: keep them so false positives on them are counted
+    for images_dir in images_dirs:
+        d = Path(images_dir)
+        if not d.is_dir():
+            continue
+        for img_file in sorted(d.iterdir()):
+            if not img_file.is_file() or img_file.suffix.lower().lstrip('.') not in exts:
+                continue
+            if str(img_file) in image_path_to_id:
+                continue
+            try:
+                with Image.open(img_file) as im:
+                    w, h = im.size
+            except Exception as e:
+                print(f"[warn] cannot open image {img_file}: {e}; skipping")
+                continue
+            image_path_to_id[str(img_file)] = img_id
+            images.append({"id": img_id, "file_name": img_file.name, "width": w, "height": h})
+            img_id += 1
+
+    names_seen = {}
+    for im in images:
+        names_seen[im["file_name"]] = names_seen.get(im["file_name"], 0) + 1
+    dup = [n for n, c in names_seen.items() if c > 1]
+    if dup:
+        print(f"[warn] {len(dup)} image file names repeat across folders (e.g. {dup[0]}); "
+              f"predictions are matched by file name and may be assigned to the wrong image")
+
+    coco_dict = {"info": {"description": "COCO", "version": "1.0", "year": datetime.now().year,
                            "date_created": str(datetime.now())},
                  "licenses": [], "images": images, "annotations": annotations, "categories": categories}
     with open(output_json, "w") as f:
@@ -141,6 +169,48 @@ def count_objects_by_size(coco_gt: COCO, area_ranges=None):
     avg_area={k:(np.mean(v) if v else None) for k,v in areas.items()}
     return counts,area_ranges,avg_area
 
+def iou_xywh(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    iw = max(0.0, min(ax + aw, bx + bw) - max(ax, bx))
+    ih = max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    inter = iw * ih
+    union = aw * ah + bw * bh - inter
+    return inter / union if union > 0 else 0.0
+
+
+def precision_recall_at(gt_annotations, preds, iou_thr=0.5, conf_thr=0.25):
+    """Precision and recall for detections with score >= conf_thr, greedy matching by score at IoU >= iou_thr."""
+    gts = {}
+    n_gt = 0
+    for ann in gt_annotations:
+        if ann.get("iscrowd", 0):
+            continue
+        gts.setdefault((ann["image_id"], ann["category_id"]), []).append(ann["bbox"])
+        n_gt += 1
+
+    dets = sorted((d for d in preds if d.get("score", 1.0) >= conf_thr),
+                  key=lambda d: d.get("score", 1.0), reverse=True)
+    matched = set()
+    tp = 0
+    for d in dets:
+        key = (d["image_id"], d["category_id"])
+        best_iou, best_j = 0.0, None
+        for j, g in enumerate(gts.get(key, [])):
+            if (key, j) in matched:
+                continue
+            v = iou_xywh(d["bbox"], g)
+            if v > best_iou:
+                best_iou, best_j = v, j
+        if best_j is not None and best_iou >= iou_thr:
+            matched.add((key, best_j))
+            tp += 1
+
+    precision = tp / len(dets) if dets else 0.0
+    recall = tp / n_gt if n_gt else 0.0
+    return precision, recall
+
+
 def eval_model_on_dataset_coco(weights: str, data_cfg: Dict[str,Any], params: Dict[str,Any],
                                coco_cache: Path, pred_cache: Path, script_path: str, model_name: str):
     dataset_name=data_cfg["short"]
@@ -156,6 +226,8 @@ def eval_model_on_dataset_coco(weights: str, data_cfg: Dict[str,Any], params: Di
 
     data_cfg = dict(data_cfg)
     data_cfg["coco_gt"] = coco_gt
+    params = dict(params or {})
+    pr_conf = float(params.pop("pr_conf_threshold", 0.25))
 
 
     spec = importlib.util.spec_from_file_location("predict_module", script_path)
@@ -201,7 +273,9 @@ def eval_model_on_dataset_coco(weights: str, data_cfg: Dict[str,Any], params: Di
     coco_eval.evaluate()
     coco_eval.accumulate()
     coco_eval.summarize()
-    P,R=coco_eval.stats[6],coco_eval.stats[7]
+    # stats[6], stats[7] are AR@1 and AR@10, not precision/recall
+    P,R=precision_recall_at(coco_gt.dataset["annotations"], preds_data,
+                            iou_thr=0.5, conf_thr=pr_conf)
     F1=2*P*R/(P+R+1e-16)
     return {"mAP@0.5:0.95":coco_eval.stats[0],"mAP@0.5":coco_eval.stats[1],
             "AP_small":coco_eval.stats[3],"AP_medium":coco_eval.stats[4],"AP_large":coco_eval.stats[5],

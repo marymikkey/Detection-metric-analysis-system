@@ -4,7 +4,8 @@ import json
 
 def predict(weights: str, data_cfg: dict, params: dict, preds_outfile: str) -> str:
     model = YOLO(weights)
-    results = model.predict(source=data_cfg["images"], conf = 0.001, **params)
+    kwargs = {"conf": 0.001, "stream": True, "verbose": False, **params}
+    results = model.predict(source=data_cfg["images"], **kwargs)
 
     single_class = len(data_cfg["names"]) == 1
     file_to_id = {img["file_name"].lower(): img["id"] for img in data_cfg["coco_gt"].dataset["images"]}
@@ -24,7 +25,6 @@ def predict(weights: str, data_cfg: dict, params: dict, preds_outfile: str) -> s
                 "bbox": [x1, y1, w, h],
                 "score": float(box.conf)
             })
-
 
     with open(preds_outfile, "w") as f:
         json.dump(preds, f, indent=2)

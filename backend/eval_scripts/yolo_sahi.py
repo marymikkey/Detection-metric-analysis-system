@@ -1,9 +1,6 @@
 from sahi import AutoDetectionModel
 from sahi.predict import get_sliced_prediction
-from sahi.utils.cv import visualize_object_predictions
 import cv2
-import os
-from ultralytics import YOLO
 from pathlib import Path
 import json
 
@@ -28,6 +25,9 @@ def predict(weights: str, data_cfg: dict, params: dict, preds_outfile: str) -> s
 
 
         image = cv2.imread(str(img_path))
+        if image is None:
+            print(f"[warn] cannot read image {img_path}; skipping")
+            continue
         original_height, original_width = image.shape[:2]
 
         result = get_sliced_prediction(

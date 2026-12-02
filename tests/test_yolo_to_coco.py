@@ -144,3 +144,29 @@ def test_multiple_label_dirs_and_image_dirs_merge(tmp_path):
     assert len(data["annotations"]) == 2
     file_names = {im["file_name"] for im in data["images"]}
     assert file_names == {"p.jpg", "q.jpg"}
+
+
+def test_image_without_label_is_kept_as_negative(tmp_path):
+    img_dir = tmp_path / "images"; lbl_dir = tmp_path / "labels"
+    _make_image(img_dir / "pos.jpg")
+    _make_image(img_dir / "neg.jpg")
+    _make_label(lbl_dir / "pos.txt", ["0 0.5 0.5 0.2 0.2"])
+
+    out = tmp_path / "coco.json"
+    yolo_to_coco(str(lbl_dir), str(img_dir), ["object"], str(out))
+
+    data = json.loads(out.read_text())
+    assert {im["file_name"] for im in data["images"]} == {"pos.jpg", "neg.jpg"}
+    assert len(data["annotations"]) == 1
+
+
+def test_single_class_maps_all_labels_to_zero(tmp_path):
+    img_dir = tmp_path / "images"; lbl_dir = tmp_path / "labels"
+    _make_image(img_dir / "a.jpg")
+    _make_label(lbl_dir / "a.txt", ["3 0.5 0.5 0.2 0.2"])
+
+    out = tmp_path / "coco.json"
+    yolo_to_coco(str(lbl_dir), str(img_dir), ["object"], str(out))
+
+    data = json.loads(out.read_text())
+    assert data["annotations"][0]["category_id"] == 0
