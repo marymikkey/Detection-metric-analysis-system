@@ -1,7 +1,4 @@
-import { useState, useMemo } from 'react';
-import { EDA_REPORT } from '../../data/edaReport';
-import { adaptRealReport } from '../../data/edaAdapter';
-import sampleEdaReport from '../../data/sampleEdaReport.json';
+import { useState } from 'react';
 import Card from '../ui/Card';
 import MonoLabel from '../ui/MonoLabel';
 import KpiCard from '../ui/KpiCard';
@@ -15,21 +12,20 @@ import IntensityChart from '../charts/IntensityChart';
 import BBoxCenterHeatmap from '../charts/BBoxCenterHeatmap';
 import BBoxSizeChart, { BBoxAreaChart } from '../charts/BBoxSizeChart';
 
-// Computed once at module load — input is a constant JSON import
-const ANTIUAV_REPORT = adaptRealReport(sampleEdaReport);
-
-function resolveReport(datasetId) {
-  if (datasetId === 'antiuav_sample') return ANTIUAV_REPORT;
-  return EDA_REPORT[datasetId] || EDA_REPORT.coco;
-}
-
-export default function EDADatasetView({ datasetId, report: apiReport }) {
+export default function EDADatasetView({ report: apiReport }) {
   const [activeSplit, setActiveSplit] = useState('overall');
   const [classSearch, setClassSearch] = useState('');
   const [classSort, setClassSort] = useState('count');
   const [condTab, setCondTab] = useState('image');
 
-  const report = useMemo(() => apiReport || resolveReport(datasetId), [datasetId, apiReport]);
+  const report = apiReport;
+  if (!report) {
+    return (
+      <div style={{ padding: '18px 24px' }}>
+        <Card style={{ padding: 18, color: 'var(--muted)', fontSize: 12 }}>Нет данных EDA для этого датасета</Card>
+      </div>
+    );
+  }
   const isSingle = !!report._singleSplit;
 
   // For legacy multi-split reports, sd comes from splits[activeSplit].
@@ -226,7 +222,6 @@ export default function EDADatasetView({ datasetId, report: apiReport }) {
         <Card style={{ padding: '14px 18px', marginBottom: 12 }}>
           <MonoLabel style={{ marginBottom: 10 }}>BBox center spatial bias (0…1 × 0…1)</MonoLabel>
           <BBoxCenterHeatmap
-            seed={datasetId === 'voc' ? 2 : datasetId === 'kitti' ? 3 : 1}
             centers={report.bbox_centers}
           />
         </Card>
@@ -255,7 +250,6 @@ export default function EDADatasetView({ datasetId, report: apiReport }) {
             {report.intensity_histogram ? 'Pixel intensity distribution' : 'RGB channel intensity distributions'}
           </MonoLabel>
           <IntensityChart
-            seed={datasetId === 'voc' ? 4 : datasetId === 'kitti' ? 5 : 2}
             histogram={report.intensity_histogram}
             height={120}
           />

@@ -1,4 +1,3 @@
-import { EDA_REPORT } from '../../data/edaReport';
 import { CLRS } from '../../data/constants';
 import Card from '../ui/Card';
 import MonoLabel from '../ui/MonoLabel';
@@ -6,8 +5,8 @@ import InlineBarChart from '../charts/InlineBarChart';
 import InlineGroupedBar from '../charts/InlineGroupedBar';
 
 export default function EDAOverview({ datasets, reports: apiReports = {} }) {
-  const reports = datasets.map(d => {
-    const r = apiReports[d.id] || EDA_REPORT[d.id] || EDA_REPORT.coco;
+  const reports = datasets.filter(d => apiReports[d.id]).map(d => {
+    const r = apiReports[d.id];
     return { ...r, _id: d.id, _name: d.name, _overall: r._singleSplit ? r : r.splits.overall };
   });
   const imageData = reports.map(r => r._overall.images_total);

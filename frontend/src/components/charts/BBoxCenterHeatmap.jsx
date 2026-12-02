@@ -68,51 +68,22 @@ function drawReal(ctx, centers) {
   ctx.fillText(`max ${maxBin}`, PLOT - 52, 12);
 }
 
-/* ── Fake / legacy (seed-based, for COCO / VOC / KITTI) ─────────────────── */
-
-function drawFake(ctx, seed) {
-  ctx.fillStyle = '#080a14';
-  ctx.fillRect(0, 0, SZ, SZ);
-
-  [[.5,.5,1.1],[.5,.4,.7],[.3,.5,.4],[.7,.5,.38],[.5,.65,.45],[.2,.3,.2],[.8,.3,.22]]
-    .forEach(([cx, cy, str]) => {
-      const g = ctx.createRadialGradient(cx * SZ, cy * SZ, 0, cx * SZ, cy * SZ, SZ * .22);
-      g.addColorStop(0,  `rgba(${ACCENT_RGB},${(str * .65).toFixed(2)})`);
-      g.addColorStop(.5, `rgba(${ACCENT_RGB},${(str * .18).toFixed(2)})`);
-      g.addColorStop(1,  'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, SZ, SZ);
-    });
-
-  ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = .5;
-  [.25, .5, .75].forEach(v => {
-    ctx.beginPath(); ctx.moveTo(v * SZ, 0); ctx.lineTo(v * SZ, SZ); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, v * SZ); ctx.lineTo(SZ, v * SZ); ctx.stroke();
-  });
-  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1;
-  ctx.strokeRect(0, 0, SZ, SZ);
-  ctx.fillStyle = '#4e5270'; ctx.font = '9px IBM Plex Mono';
-  ['0', '0.25', '0.5', '0.75', '1.0'].forEach((l, i) =>
-    ctx.fillText(l, i * (SZ - 16) / 4, SZ - 3));
-}
-
 /* ── Component ───────────────────────────────────────────────────────────── */
 
 // `height` prop is accepted for API compatibility but ignored — the chart
 // is always square so the aspect ratio is maintained regardless of container.
-export default function BBoxCenterHeatmap({ seed = 1, centers }) {
+export default function BBoxCenterHeatmap({ centers }) {
   const ref = useRef(null);
 
   useEffect(() => {
     const c = ref.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
-    if (centers?.length) {
-      drawReal(ctx, centers);
-    } else {
-      drawFake(ctx, seed);
-    }
-  }, [seed, centers]);
+    if (!c || !centers?.length) return;
+    drawReal(c.getContext('2d'), centers);
+  }, [centers]);
+
+  if (!centers?.length) {
+    return <div style={{ fontSize: 11, color: 'var(--muted)' }}>Нет данных</div>;
+  }
 
   return (
     <div style={{ width: '100%', maxWidth: 380, aspectRatio: '1 / 1' }}>
